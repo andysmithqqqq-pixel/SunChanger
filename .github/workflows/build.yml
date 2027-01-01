@@ -1,0 +1,230 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Create project
+        run: |
+          mkdir -p app/src/main/java/com/prank/menu
+          cat > settings.gradle << 'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle << 'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'com.prank.menu'
+            compileSdk 34
+            defaultConfig { applicationId 'com.prank.menu'; minSdk 26; targetSdk 33; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml << 'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+            <queries><package android:name="com.axlebolt.standoff2"/></queries>
+            <application android:label="SO2 Menu">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <service android:name=".MenuService"/>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/prank/menu/MainActivity.java << 'EOF'
+          package com.prank.menu;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.widget.*;
+
+          public class MainActivity extends Activity {
+            boolean waiting;
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              Button btn = new Button(this);
+              btn.setText("ЗАПУСТИТЬ");
+              btn.setOnClickListener(v -> {
+                if (Settings.canDrawOverlays(this)) start();
+                else {
+                  waiting = true;
+                  startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                      Uri.parse("package:" + getPackageName())));
+                }
+              });
+              FrameLayout root = new FrameLayout(this);
+              root.addView(btn, new FrameLayout.LayoutParams(-2, -2, 17));
+              setContentView(root);
+            }
+            protected void onResume() {
+              super.onResume();
+              if (waiting && Settings.canDrawOverlays(this)) { waiting = false; start(); }
+            }
+            void start() {
+              startForegroundService(new Intent(this, MenuService.class));
+              Intent game = getPackageManager().getLaunchIntentForPackage("com.axlebolt.standoff2");
+              if (game != null) startActivity(game);
+              else Toast.makeText(this, "Standoff 2 не установлена", Toast.LENGTH_LONG).show();
+            }
+          }
+          EOF
+          cat > app/src/main/java/com/prank/menu/MenuService.java << 'EOF'
+          package com.prank.menu;
+          import android.app.*;
+          import android.content.Intent;
+          import android.graphics.Color;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.IBinder;
+          import android.view.*;
+          import android.widget.*;
+
+          public class MenuService extends Service {
+            static final String[][] ITEMS = {
+              {"Butterfly Knife", "Dragon Glass", "Legacy", "Starfall"},
+              {"Karambit", "Gold", "Claw", "Scratch"},
+              {"M9 Bayonet", "Blue Blood", "Ancient", "Scratch"},
+              {"Kunai", "Bone", "Luxury"},
+              {"jKommando", "Ancient", "Reaper", "Floral"},
+              {"AWM", "BOOM", "Treasure Hunter", "Sport", "Gear"},
+              {"M40", "Quake", "Beagle"},
+              {"M60", "Steam Beast", "Y-20 Raijin"},
+              {"AKR", "Necromancer", "Treasure Hunter", "Sport"},
+              {"M4", "Lizard", "Samurai", "Pro"},
+              {"Desert Eagle", "Dragon Glass", "Red Dragon"},
+              {"Агенты", "Спецназ", "Наёмник", "Снайпер"}
+            };
+            static final String[] NAMES = {"Красный", "Синий", "Фиолетовый", "Золотой"};
+            static final int[] COLORS = {0xFFE53935, 0xFF1E88E5, 0xFF8E24AA, 0xFFFFB300};
+            WindowManager wm;
+            View square, menu;
+            TextView status;
+
+            public IBinder onBind(Intent i) { return null; }
+
+            public void onCreate() {
+              super.onCreate();
+              getSystemService(NotificationManager.class).createNotificationChannel(
+                  new NotificationChannel("m", "Menu", NotificationManager.IMPORTANCE_LOW));
+              startForeground(1, new Notification.Builder(this, "m")
+                  .setContentTitle("Меню запущено")
+                  .setSmallIcon(android.R.drawable.star_on).build());
+              wm = getSystemService(WindowManager.class);
+              addSquare();
+            }
+
+            WindowManager.LayoutParams params(int w, int h) {
+              WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h,
+                  WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                  WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, -3);
+              p.gravity = Gravity.TOP | Gravity.LEFT;
+              return p;
+            }
+
+            GradientDrawable bg(int color) {
+              GradientDrawable d = new GradientDrawable();
+              d.setColor(color);
+              d.setCornerRadius(24);
+              return d;
+            }
+
+            TextView text(String s, int size, int color) {
+              TextView t = new TextView(this);
+              t.setText(s);
+              t.setTextSize(size);
+              t.setTextColor(color);
+              t.setPadding(20, 10, 20, 10);
+              return t;
+            }
+
+            void addSquare() {
+              TextView s = text("SO2", 16, Color.WHITE);
+              s.setGravity(17);
+              s.setBackground(bg(0xFFFF6F00));
+              WindowManager.LayoutParams p = params(140, 140);
+              p.x = 20; p.y = 200;
+              s.setOnTouchListener(new View.OnTouchListener() {
+                float dx, dy, x0, y0;
+                boolean moved;
+                public boolean onTouch(View v, MotionEvent e) {
+                  if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                    dx = p.x - e.getRawX(); dy = p.y - e.getRawY();
+                    x0 = e.getRawX(); y0 = e.getRawY(); moved = false;
+                  } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
+                    if (Math.hypot(e.getRawX() - x0, e.getRawY() - y0) > 20) moved = true;
+                    if (moved) {
+                      p.x = (int) (e.getRawX() + dx); p.y = (int) (e.getRawY() + dy);
+                      wm.updateViewLayout(v, p);
+                    }
+                  } else if (e.getAction() == MotionEvent.ACTION_UP && !moved) toggle();
+                  return true;
+                }
+              });
+              square = s;
+              wm.addView(square, p);
+            }
+
+            void toggle() {
+              if (menu != null) { wm.removeView(menu); menu = null; return; }
+              LinearLayout root = new LinearLayout(this);
+              root.setOrientation(LinearLayout.VERTICAL);
+              root.setBackground(bg(0xEE15151F));
+              root.setPadding(20, 20, 20, 20);
+              root.addView(text("SKIN MENU  •  Not working real", 18, 0xFFFF6F00));
+              status = text("", 18, 0xFF00E676);
+              root.addView(status);
+              LinearLayout list = new LinearLayout(this);
+              list.setOrientation(LinearLayout.VERTICAL);
+              for (String[] group : ITEMS) {
+                list.addView(text(group[0], 17, 0xFFFFB300));
+                for (int i = 1; i < group.length; i++) {
+                  for (int c = 0; c < COLORS.length; c++) {
+                    TextView item = text(group[i] + "  •  " + NAMES[c], 15, Color.WHITE);
+                    item.setBackground(bg(COLORS[c] & 0x55FFFFFF));
+                    item.setPadding(30, 22, 30, 22);
+                    item.setOnClickListener(v -> status.setText("Выдано!"));
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                    lp.setMargins(0, 6, 0, 6);
+                    list.addView(item, lp);
+                  }
+                }
+              }
+              ScrollView scroll = new ScrollView(this);
+              scroll.addView(list);
+              root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+              WindowManager.LayoutParams p = params(
+                  Math.min(800, getResources().getDisplayMetrics().widthPixels - 80),
+                  (int) (getResources().getDisplayMetrics().heightPixels * 0.75));
+              p.x = 180; p.y = 60;
+              p.x = Math.min(p.x, getResources().getDisplayMetrics().widthPixels - p.width);
+              menu = root;
+              wm.addView(menu, p);
+              wm.removeView(square);
+              wm.addView(square, square.getLayoutParams());
+            }
+
+            public void onDestroy() {
+              if (menu != null) wm.removeView(menu);
+              wm.removeView(square);
+              super.onDestroy();
+            }
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: app/build/outputs/apk/debug/app-debug.apk
