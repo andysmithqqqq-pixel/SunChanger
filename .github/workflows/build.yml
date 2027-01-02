@@ -1,230 +1,393 @@
 name: Build APK
-on: [push, workflow_dispatch]
+on:
+  push:
+  workflow_dispatch:
 jobs:
-  build:
+  apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
       - name: Create project
         run: |
-          mkdir -p app/src/main/java/com/prank/menu
-          cat > settings.gradle << 'EOF'
+          mkdir -p app/src/main/java/demo/graphite
+          cat > settings.gradle <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
           include ':app'
           EOF
-          cat > app/build.gradle << 'EOF'
+          cat > app/build.gradle <<'EOF'
           plugins { id 'com.android.application' version '8.5.2' }
           android {
-            namespace 'com.prank.menu'
+            namespace 'demo.graphite'
             compileSdk 34
-            defaultConfig { applicationId 'com.prank.menu'; minSdk 26; targetSdk 33; versionCode 1; versionName '1.0' }
+            defaultConfig { applicationId 'demo.graphite'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
           }
           EOF
-          cat > app/src/main/AndroidManifest.xml << 'EOF'
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-            <queries><package android:name="com.axlebolt.standoff2"/></queries>
-            <application android:label="SO2 Menu">
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+            <application android:label="Graphite" android:theme="@android:style/Theme.Material.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN"/>
                   <category android:name="android.intent.category.LAUNCHER"/>
                 </intent-filter>
               </activity>
-              <service android:name=".MenuService"/>
+              <service android:name=".OverlayService" android:exported="false" android:foregroundServiceType="specialUse">
+                <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="visual mock menu"/>
+              </service>
             </application>
           </manifest>
           EOF
-          cat > app/src/main/java/com/prank/menu/MainActivity.java << 'EOF'
-          package com.prank.menu;
-          import android.app.Activity;
-          import android.content.Intent;
-          import android.net.Uri;
-          import android.os.Bundle;
-          import android.provider.Settings;
-          import android.widget.*;
-
-          public class MainActivity extends Activity {
-            boolean waiting;
-            protected void onCreate(Bundle b) {
-              super.onCreate(b);
-              Button btn = new Button(this);
-              btn.setText("ЗАПУСТИТЬ");
-              btn.setOnClickListener(v -> {
-                if (Settings.canDrawOverlays(this)) start();
-                else {
-                  waiting = true;
-                  startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                      Uri.parse("package:" + getPackageName())));
-                }
-              });
-              FrameLayout root = new FrameLayout(this);
-              root.addView(btn, new FrameLayout.LayoutParams(-2, -2, 17));
-              setContentView(root);
-            }
-            protected void onResume() {
-              super.onResume();
-              if (waiting && Settings.canDrawOverlays(this)) { waiting = false; start(); }
-            }
-            void start() {
-              startForegroundService(new Intent(this, MenuService.class));
-              Intent game = getPackageManager().getLaunchIntentForPackage("com.axlebolt.standoff2");
-              if (game != null) startActivity(game);
-              else Toast.makeText(this, "Standoff 2 не установлена", Toast.LENGTH_LONG).show();
-            }
-          }
-          EOF
-          cat > app/src/main/java/com/prank/menu/MenuService.java << 'EOF'
-          package com.prank.menu;
-          import android.app.*;
-          import android.content.Intent;
-          import android.graphics.Color;
+          cat > app/src/main/java/demo/graphite/Ui.java <<'EOF'
+          package demo.graphite;
+          import android.content.Context;
+          import android.graphics.Typeface;
           import android.graphics.drawable.GradientDrawable;
-          import android.os.IBinder;
-          import android.view.*;
+          import android.view.Gravity;
           import android.widget.*;
 
-          public class MenuService extends Service {
-            static final String[][] ITEMS = {
-              {"Butterfly Knife", "Dragon Glass", "Legacy", "Starfall"},
-              {"Karambit", "Gold", "Claw", "Scratch"},
-              {"M9 Bayonet", "Blue Blood", "Ancient", "Scratch"},
-              {"Kunai", "Bone", "Luxury"},
-              {"jKommando", "Ancient", "Reaper", "Floral"},
-              {"AWM", "BOOM", "Treasure Hunter", "Sport", "Gear"},
-              {"M40", "Quake", "Beagle"},
-              {"M60", "Steam Beast", "Y-20 Raijin"},
-              {"AKR", "Necromancer", "Treasure Hunter", "Sport"},
-              {"M4", "Lizard", "Samurai", "Pro"},
-              {"Desert Eagle", "Dragon Glass", "Red Dragon"},
-              {"Агенты", "Спецназ", "Наёмник", "Снайпер"}
-            };
-            static final String[] NAMES = {"Красный", "Синий", "Фиолетовый", "Золотой"};
-            static final int[] COLORS = {0xFFE53935, 0xFF1E88E5, 0xFF8E24AA, 0xFFFFB300};
-            WindowManager wm;
-            View square, menu;
-            TextView status;
-
-            public IBinder onBind(Intent i) { return null; }
-
-            public void onCreate() {
-              super.onCreate();
-              getSystemService(NotificationManager.class).createNotificationChannel(
-                  new NotificationChannel("m", "Menu", NotificationManager.IMPORTANCE_LOW));
-              startForeground(1, new Notification.Builder(this, "m")
-                  .setContentTitle("Меню запущено")
-                  .setSmallIcon(android.R.drawable.star_on).build());
-              wm = getSystemService(WindowManager.class);
-              addSquare();
+          class Ui {
+            static final int BG = 0xFF121314, PANEL = 0xFF1C1E20, CARD = 0xFF282B2E, TEXT = 0xFFF1F2F3,
+                DIM = 0xFF9A9FA5, ACCENT = 0xFFFFB02E;
+            static final StringBuilder LOG = new StringBuilder();
+            static void log(String s) {
+              LOG.append(new java.text.SimpleDateFormat("HH:mm:ss  ").format(new java.util.Date())).append(s).append('\n');
             }
-
-            WindowManager.LayoutParams params(int w, int h) {
-              WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h,
-                  WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                  WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, -3);
-              p.gravity = Gravity.TOP | Gravity.LEFT;
-              return p;
+            static int dp(Context c, float v) { return (int) (v * c.getResources().getDisplayMetrics().density); }
+            static GradientDrawable box(Context c, int color, float r) {
+              GradientDrawable g = new GradientDrawable();
+              g.setColor(color);
+              g.setCornerRadius(dp(c, r));
+              return g;
             }
-
-            GradientDrawable bg(int color) {
-              GradientDrawable d = new GradientDrawable();
-              d.setColor(color);
-              d.setCornerRadius(24);
-              return d;
-            }
-
-            TextView text(String s, int size, int color) {
-              TextView t = new TextView(this);
+            static TextView text(Context c, String s, float size, int color, boolean bold) {
+              TextView t = new TextView(c);
               t.setText(s);
               t.setTextSize(size);
               t.setTextColor(color);
-              t.setPadding(20, 10, 20, 10);
+              if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
               return t;
             }
+            static TextView button(Context c, String s, int bg, int fg) {
+              TextView t = text(c, s, 14, fg, true);
+              t.setGravity(Gravity.CENTER);
+              t.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
+              t.setBackground(box(c, bg, 12));
+              return t;
+            }
+            static LinearLayout column(Context c) {
+              LinearLayout l = new LinearLayout(c);
+              l.setOrientation(LinearLayout.VERTICAL);
+              return l;
+            }
+            static LinearLayout.LayoutParams gap(Context c, int w, int h, float weight) {
+              LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h, weight);
+              p.setMargins(dp(c, 4), dp(c, 4), dp(c, 4), dp(c, 4));
+              return p;
+            }
+          }
+          EOF
+          cat > app/src/main/java/demo/graphite/MainActivity.java <<'EOF'
+          package demo.graphite;
+          import android.app.Activity;
+          import android.app.ActivityManager;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.*;
+          import android.provider.Settings;
+          import android.util.DisplayMetrics;
+          import android.widget.*;
 
-            void addSquare() {
-              TextView s = text("SO2", 16, Color.WHITE);
-              s.setGravity(17);
-              s.setBackground(bg(0xFFFF6F00));
-              WindowManager.LayoutParams p = params(140, 140);
-              p.x = 20; p.y = 200;
-              s.setOnTouchListener(new View.OnTouchListener() {
-                float dx, dy, x0, y0;
-                boolean moved;
+          public class MainActivity extends Activity {
+            private LinearLayout body;
+
+            @Override public void onCreate(Bundle b) {
+              super.onCreate(b);
+              LinearLayout root = Ui.column(this);
+              root.setBackgroundColor(Ui.BG);
+              int p = Ui.dp(this, 16);
+              root.setPadding(p, p * 2, p, p);
+              root.addView(Ui.text(this, "Graphite", 32, Ui.TEXT, true));
+              root.addView(Ui.text(this, "Graphite Menu", 13, Ui.ACCENT, false));
+              ScrollView scroll = new ScrollView(this);
+              body = Ui.column(this);
+              scroll.addView(body);
+              root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+              LinearLayout actions = new LinearLayout(this);
+              TextView start = Ui.button(this, "Запустить", Ui.ACCENT, Ui.BG);
+              TextView stop = Ui.button(this, "Остановить", Ui.CARD, Ui.TEXT);
+              actions.addView(start, Ui.gap(this, 0, -2, 1));
+              actions.addView(stop, Ui.gap(this, 0, -2, 1));
+              root.addView(actions);
+              LinearLayout nav = new LinearLayout(this);
+              TextView home = Ui.button(this, "Главная", Ui.PANEL, Ui.TEXT);
+              TextView logs = Ui.button(this, "Логи", Ui.PANEL, Ui.TEXT);
+              nav.addView(home, Ui.gap(this, 0, -2, 1));
+              nav.addView(logs, Ui.gap(this, 0, -2, 1));
+              root.addView(nav);
+
+              start.setOnClickListener(v -> {
+                if (!Settings.canDrawOverlays(this)) {
+                  Ui.log("Нужно разрешение «поверх других окон»");
+                  startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                      Uri.parse("package:" + getPackageName())));
+                  return;
+                }
+                startForegroundService(new Intent(this, OverlayService.class));
+                Ui.log("Оверлей запущен");
+                Toast.makeText(this, "Нажмите на полоску сверху", Toast.LENGTH_SHORT).show();
+              });
+              stop.setOnClickListener(v -> {
+                stopService(new Intent(this, OverlayService.class));
+                Ui.log("Оверлей остановлен");
+              });
+              home.setOnClickListener(v -> showInfo());
+              logs.setOnClickListener(v -> showLogs());
+              Ui.log("Приложение открыто");
+              showInfo();
+              setContentView(root);
+            }
+
+            private void card(String title, String value) {
+              LinearLayout c = Ui.column(this);
+              int p = Ui.dp(this, 14);
+              c.setPadding(p, p, p, p);
+              c.setBackground(Ui.box(this, Ui.PANEL, 14));
+              c.addView(Ui.text(this, title, 12, Ui.DIM, false));
+              c.addView(Ui.text(this, value, 17, Ui.TEXT, true));
+              body.addView(c, Ui.gap(this, -1, -2, 0));
+            }
+
+            private void showInfo() {
+              body.removeAllViews();
+              ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
+              ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(m);
+              DisplayMetrics d = new DisplayMetrics();
+              getWindowManager().getDefaultDisplay().getRealMetrics(d);
+              int battery = ((BatteryManager) getSystemService(BATTERY_SERVICE))
+                  .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+              card("Телефон", Build.MANUFACTURER + " " + Build.MODEL);
+              card("Версия Android", Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
+              card("Архитектура", Build.SUPPORTED_ABIS[0]);
+              card("Память", String.format("%.1f ГБ свободно из %.1f ГБ", m.availMem / 1e9, m.totalMem / 1e9));
+              card("Экран", d.widthPixels + " × " + d.heightPixels);
+              card("Батарея", battery + "%");
+            }
+
+            private void showLogs() {
+              body.removeAllViews();
+              card("Логи", Ui.LOG.toString());
+            }
+          }
+          EOF
+          cat > app/src/main/java/demo/graphite/OverlayService.java <<'EOF'
+          package demo.graphite;
+          import android.app.*;
+          import android.content.Intent;
+          import android.content.pm.ServiceInfo;
+          import android.content.res.ColorStateList;
+          import android.graphics.PixelFormat;
+          import android.os.*;
+          import android.util.DisplayMetrics;
+          import android.view.*;
+          import android.widget.*;
+          import java.util.HashMap;
+
+          public class OverlayService extends Service {
+            private WindowManager wm;
+            private TextView bar;
+            private LinearLayout menu, content;
+            private WindowManager.LayoutParams menuParams;
+            private final HashMap<String, Integer> state = new HashMap<>();
+            private String weapon = "Karambit";
+
+            private static final String[][] SKINS = {
+              {"Karambit", "Gold", "Claw", "Dragon Glass", "Scratch", "Universe", "Cold Flame", "Frozen"},
+              {"Butterfly", "Gold", "Dragon Glass", "Black Widow", "Starfall", "Kumo", "Legacy"},
+              {"M9 Bayonet", "Blue Blood", "Ancient", "Scratch", "Universe", "Dragon Glass", "Frozen", "Kumo"},
+              {"AKR", "Treasure Hunter", "Dragon", "Nano", "Tiger"},
+              {"AWM", "Treasure Hunter", "Sport V2", "Phoenix", "Scratch", "BOOM"},
+              {"M4", "Necromancer", "Samurai", "Lizard", "Predator", "Pro"},
+              {"Desert Eagle", "Red Dragon", "Aureate", "Predator", "Dragon Glass", "Blood"},
+              {"USP", "Genesis"},
+              {"G22", "Relic"},
+              {"P90", "Fissure"},
+              {"UMP45", "Shark", "Beast"}
+            };
+
+            @Override public IBinder onBind(Intent i) { return null; }
+
+            @Override public int onStartCommand(Intent i, int flags, int id) {
+              NotificationChannel ch = new NotificationChannel("g", "Graphite", NotificationManager.IMPORTANCE_LOW);
+              getSystemService(NotificationManager.class).createNotificationChannel(ch);
+              Notification n = new Notification.Builder(this, "g").setContentTitle("Graphite")
+                  .setSmallIcon(android.R.drawable.ic_menu_view).build();
+              if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+              else startForeground(1, n);
+              if (bar == null) showBar();
+              return START_NOT_STICKY;
+            }
+
+            private WindowManager.LayoutParams params(int w, int h) {
+              WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h,
+                  WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                  WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+              p.gravity = Gravity.TOP | Gravity.START;
+              return p;
+            }
+
+            private void showBar() {
+              wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+              bar = Ui.button(this, "◆ Graphite", Ui.PANEL, Ui.TEXT);
+              WindowManager.LayoutParams p = params(-2, -2);
+              p.x = Ui.dp(this, 12);
+              p.y = Ui.dp(this, 6);
+              bar.setOnClickListener(v -> { if (menu == null) openMenu(); else closeMenu(); });
+              wm.addView(bar, p);
+            }
+
+            private void openMenu() {
+              DisplayMetrics d = getResources().getDisplayMetrics();
+              int w = Math.min(d.widthPixels - Ui.dp(this, 16), Ui.dp(this, 600));
+              int h = Math.min(d.heightPixels - Ui.dp(this, 70), Ui.dp(this, 380));
+              menu = Ui.column(this);
+              menu.setBackground(Ui.box(this, Ui.PANEL, 16));
+              menuParams = params(w, h);
+              menuParams.x = (d.widthPixels - w) / 2;
+              menuParams.y = Ui.dp(this, 56);
+
+              TextView header = Ui.text(this, "Graphite", 17, Ui.ACCENT, true);
+              int pad = Ui.dp(this, 14);
+              header.setPadding(pad, pad, pad, pad);
+              header.setOnTouchListener(new View.OnTouchListener() {
+                float sx, sy; int x, y;
                 public boolean onTouch(View v, MotionEvent e) {
                   if (e.getAction() == MotionEvent.ACTION_DOWN) {
-                    dx = p.x - e.getRawX(); dy = p.y - e.getRawY();
-                    x0 = e.getRawX(); y0 = e.getRawY(); moved = false;
+                    sx = e.getRawX(); sy = e.getRawY(); x = menuParams.x; y = menuParams.y;
                   } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
-                    if (Math.hypot(e.getRawX() - x0, e.getRawY() - y0) > 20) moved = true;
-                    if (moved) {
-                      p.x = (int) (e.getRawX() + dx); p.y = (int) (e.getRawY() + dy);
-                      wm.updateViewLayout(v, p);
-                    }
-                  } else if (e.getAction() == MotionEvent.ACTION_UP && !moved) toggle();
+                    menuParams.x = x + (int) (e.getRawX() - sx);
+                    menuParams.y = y + (int) (e.getRawY() - sy);
+                    wm.updateViewLayout(menu, menuParams);
+                  }
                   return true;
                 }
               });
-              square = s;
-              wm.addView(square, p);
+              menu.addView(header);
+              ScrollView scroll = new ScrollView(this);
+              content = Ui.column(this);
+              scroll.addView(content);
+              menu.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+              LinearLayout tabs = new LinearLayout(this);
+              for (String name : new String[] {"Aim", "Visuals", "Skins", "Misc"}) {
+                TextView t = Ui.button(this, name, Ui.CARD, Ui.TEXT);
+                t.setOnClickListener(v -> showTab(name));
+                tabs.addView(t, Ui.gap(this, 0, -2, 1));
+              }
+              menu.addView(tabs);
+              wm.addView(menu, menuParams);
+              showTab("Aim");
             }
 
-            void toggle() {
-              if (menu != null) { wm.removeView(menu); menu = null; return; }
-              LinearLayout root = new LinearLayout(this);
-              root.setOrientation(LinearLayout.VERTICAL);
-              root.setBackground(bg(0xEE15151F));
-              root.setPadding(20, 20, 20, 20);
-              root.addView(text("SKIN MENU  •  Not working real", 18, 0xFFFF6F00));
-              status = text("", 18, 0xFF00E676);
-              root.addView(status);
-              LinearLayout list = new LinearLayout(this);
-              list.setOrientation(LinearLayout.VERTICAL);
-              for (String[] group : ITEMS) {
-                list.addView(text(group[0], 17, 0xFFFFB300));
-                for (int i = 1; i < group.length; i++) {
-                  for (int c = 0; c < COLORS.length; c++) {
-                    TextView item = text(group[i] + "  •  " + NAMES[c], 15, Color.WHITE);
-                    item.setBackground(bg(COLORS[c] & 0x55FFFFFF));
-                    item.setPadding(30, 22, 30, 22);
-                    item.setOnClickListener(v -> status.setText("Выдано!"));
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-                    lp.setMargins(0, 6, 0, 6);
-                    list.addView(item, lp);
-                  }
+            private void showTab(String tab) {
+              content.removeAllViews();
+              if (tab.equals("Aim")) {
+                toggle("AimBot"); slider("FOV", 360, 90); toggle("Auto Fire"); slider("Min. Damage", 100, 40);
+                toggle("Auto Wall"); slider("Hit Chance", 100, 60); toggle("Auto Scope"); toggle("No Recoil");
+              } else if (tab.equals("Visuals")) {
+                toggle("ESP Box"); toggle("ESP Name"); toggle("ESP Health"); toggle("Chams");
+                toggle("Draw FOV"); toggle("Crosshair");
+              } else if (tab.equals("Misc")) {
+                toggle("Radar"); toggle("Bunny Hop"); toggle("Watermark"); slider("Menu Scale", 150, 100);
+              } else showSkins();
+            }
+
+            private void showSkins() {
+              content.removeAllViews();
+              HorizontalScrollView hs = new HorizontalScrollView(this);
+              LinearLayout row = new LinearLayout(this);
+              for (String[] s : SKINS) {
+                boolean on = s[0].equals(weapon);
+                TextView chip = Ui.button(this, s[0], on ? Ui.ACCENT : Ui.CARD, on ? Ui.BG : Ui.TEXT);
+                chip.setOnClickListener(v -> { weapon = s[0]; showSkins(); });
+                row.addView(chip, Ui.gap(this, -2, -2, 0));
+              }
+              hs.addView(row);
+              content.addView(hs);
+              for (String[] s : SKINS) {
+                if (!s[0].equals(weapon)) continue;
+                for (int i = 1; i < s.length; i++) {
+                  int index = i;
+                  boolean on = state.getOrDefault("skin " + weapon, 0) == i;
+                  TextView item = Ui.button(this, weapon + " \"" + s[i] + "\"" + (on ? "  ✓" : ""),
+                      Ui.CARD, on ? Ui.ACCENT : Ui.TEXT);
+                  item.setOnClickListener(v -> {
+                    state.put("skin " + weapon, index);
+                    Toast.makeText(this, "Выбрано", Toast.LENGTH_SHORT).show();
+                    showSkins();
+                  });
+                  content.addView(item, Ui.gap(this, -1, -2, 0));
                 }
               }
-              ScrollView scroll = new ScrollView(this);
-              scroll.addView(list);
-              root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-              WindowManager.LayoutParams p = params(
-                  Math.min(800, getResources().getDisplayMetrics().widthPixels - 80),
-                  (int) (getResources().getDisplayMetrics().heightPixels * 0.75));
-              p.x = 180; p.y = 60;
-              p.x = Math.min(p.x, getResources().getDisplayMetrics().widthPixels - p.width);
-              menu = root;
-              wm.addView(menu, p);
-              wm.removeView(square);
-              wm.addView(square, square.getLayoutParams());
             }
 
-            public void onDestroy() {
+            private void toggle(String name) {
+              Switch s = new Switch(this);
+              s.setText(name);
+              s.setTextColor(Ui.TEXT);
+              s.setThumbTintList(ColorStateList.valueOf(Ui.ACCENT));
+              s.setChecked(state.getOrDefault(name, 0) == 1);
+              s.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+              s.setOnCheckedChangeListener((v, on) -> state.put(name, on ? 1 : 0));
+              content.addView(s, Ui.gap(this, -1, -2, 0));
+            }
+
+            private void slider(String name, int max, int def) {
+              TextView label = Ui.text(this, name + ": " + state.getOrDefault(name, def), 13, Ui.DIM, false);
+              label.setPadding(Ui.dp(this, 18), 0, 0, 0);
+              SeekBar bar = new SeekBar(this);
+              bar.setMax(max);
+              bar.setProgress(state.getOrDefault(name, def));
+              bar.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
+              bar.setThumbTintList(ColorStateList.valueOf(Ui.ACCENT));
+              bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                public void onProgressChanged(SeekBar s, int v, boolean user) {
+                  state.put(name, v);
+                  label.setText(name + ": " + v);
+                }
+                public void onStartTrackingTouch(SeekBar s) {}
+                public void onStopTrackingTouch(SeekBar s) {}
+              });
+              content.addView(label);
+              content.addView(bar);
+            }
+
+            private void closeMenu() {
               if (menu != null) wm.removeView(menu);
-              wm.removeView(square);
+              menu = null;
+            }
+
+            @Override public void onDestroy() {
+              closeMenu();
+              if (bar != null) wm.removeView(bar);
+              bar = null;
               super.onDestroy();
             }
           }
           EOF
-      - run: gradle assembleDebug
+      - name: Build
+        run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: apk
+          name: graphite-apk
           path: app/build/outputs/apk/debug/app-debug.apk
