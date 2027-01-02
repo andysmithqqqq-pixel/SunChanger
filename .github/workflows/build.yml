@@ -2,6 +2,7 @@ name: Build APK
 on:
   push:
   workflow_dispatch:
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -10,17 +11,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+
       - name: Create project
         run: |
           mkdir -p app/src/main/java/demo/graphite
+
           cat > settings.gradle <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
           include ':app'
           EOF
+
           cat > app/build.gradle <<'EOF'
           plugins { id 'com.android.application' version '8.5.2' }
           android {
@@ -29,11 +34,13 @@ jobs:
             defaultConfig { applicationId 'demo.graphite'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
           }
           EOF
+
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+            <queries><package android:name="com.axlebolt.standoff2"/></queries>
             <application android:label="Graphite" android:theme="@android:style/Theme.Material.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true">
                 <intent-filter>
@@ -42,13 +49,15 @@ jobs:
                 </intent-filter>
               </activity>
               <service android:name=".OverlayService" android:exported="false" android:foregroundServiceType="specialUse">
-                <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="visual mock menu"/>
+                <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Graphite overlay"/>
               </service>
             </application>
           </manifest>
           EOF
+
           cat > app/src/main/java/demo/graphite/Ui.java <<'EOF'
           package demo.graphite;
+
           import android.content.Context;
           import android.graphics.Typeface;
           import android.graphics.drawable.GradientDrawable;
@@ -59,16 +68,22 @@ jobs:
             static final int BG = 0xFF121314, PANEL = 0xFF1C1E20, CARD = 0xFF282B2E, TEXT = 0xFFF1F2F3,
                 DIM = 0xFF9A9FA5, ACCENT = 0xFFFFB02E;
             static final StringBuilder LOG = new StringBuilder();
+
             static void log(String s) {
               LOG.append(new java.text.SimpleDateFormat("HH:mm:ss  ").format(new java.util.Date())).append(s).append('\n');
             }
-            static int dp(Context c, float v) { return (int) (v * c.getResources().getDisplayMetrics().density); }
+
+            static int dp(Context c, float v) {
+              return (int) (v * c.getResources().getDisplayMetrics().density);
+            }
+
             static GradientDrawable box(Context c, int color, float r) {
               GradientDrawable g = new GradientDrawable();
               g.setColor(color);
               g.setCornerRadius(dp(c, r));
               return g;
             }
+
             static TextView text(Context c, String s, float size, int color, boolean bold) {
               TextView t = new TextView(c);
               t.setText(s);
@@ -77,6 +92,7 @@ jobs:
               if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
               return t;
             }
+
             static TextView button(Context c, String s, int bg, int fg) {
               TextView t = text(c, s, 14, fg, true);
               t.setGravity(Gravity.CENTER);
@@ -84,11 +100,13 @@ jobs:
               t.setBackground(box(c, bg, 12));
               return t;
             }
+
             static LinearLayout column(Context c) {
               LinearLayout l = new LinearLayout(c);
               l.setOrientation(LinearLayout.VERTICAL);
               return l;
             }
+
             static LinearLayout.LayoutParams gap(Context c, int w, int h, float weight) {
               LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h, weight);
               p.setMargins(dp(c, 4), dp(c, 4), dp(c, 4), dp(c, 4));
@@ -96,8 +114,10 @@ jobs:
             }
           }
           EOF
+
           cat > app/src/main/java/demo/graphite/MainActivity.java <<'EOF'
           package demo.graphite;
+
           import android.app.Activity;
           import android.app.ActivityManager;
           import android.content.Intent;
@@ -116,8 +136,10 @@ jobs:
               root.setBackgroundColor(Ui.BG);
               int p = Ui.dp(this, 16);
               root.setPadding(p, p * 2, p, p);
+
               root.addView(Ui.text(this, "Graphite", 32, Ui.TEXT, true));
-              root.addView(Ui.text(this, "Graphite Menu", 13, Ui.ACCENT, false));
+              root.addView(Ui.text(this, "Standoff 2", 13, Ui.ACCENT, false));
+
               ScrollView scroll = new ScrollView(this);
               body = Ui.column(this);
               scroll.addView(body);
@@ -129,6 +151,7 @@ jobs:
               actions.addView(start, Ui.gap(this, 0, -2, 1));
               actions.addView(stop, Ui.gap(this, 0, -2, 1));
               root.addView(actions);
+
               LinearLayout nav = new LinearLayout(this);
               TextView home = Ui.button(this, "Главная", Ui.PANEL, Ui.TEXT);
               TextView logs = Ui.button(this, "Логи", Ui.PANEL, Ui.TEXT);
@@ -143,16 +166,28 @@ jobs:
                       Uri.parse("package:" + getPackageName())));
                   return;
                 }
+
                 startForegroundService(new Intent(this, OverlayService.class));
                 Ui.log("Оверлей запущен");
-                Toast.makeText(this, "Нажмите на полоску сверху", Toast.LENGTH_SHORT).show();
+
+                Intent game = getPackageManager().getLaunchIntentForPackage("com.axlebolt.standoff2");
+                if (game != null) {
+                  startActivity(game);
+                  Ui.log("Открываю Standoff 2");
+                } else {
+                  Ui.log("Standoff 2 не установлен");
+                  Toast.makeText(this, "Standoff 2 не найден", Toast.LENGTH_SHORT).show();
+                }
               });
+
               stop.setOnClickListener(v -> {
                 stopService(new Intent(this, OverlayService.class));
                 Ui.log("Оверлей остановлен");
               });
+
               home.setOnClickListener(v -> showInfo());
               logs.setOnClickListener(v -> showLogs());
+
               Ui.log("Приложение открыто");
               showInfo();
               setContentView(root);
@@ -170,12 +205,16 @@ jobs:
 
             private void showInfo() {
               body.removeAllViews();
+
               ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
               ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(m);
+
               DisplayMetrics d = new DisplayMetrics();
               getWindowManager().getDefaultDisplay().getRealMetrics(d);
+
               int battery = ((BatteryManager) getSystemService(BATTERY_SERVICE))
                   .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+
               card("Телефон", Build.MANUFACTURER + " " + Build.MODEL);
               card("Версия Android", Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
               card("Архитектура", Build.SUPPORTED_ABIS[0]);
@@ -190,203 +229,814 @@ jobs:
             }
           }
           EOF
+
           cat > app/src/main/java/demo/graphite/OverlayService.java <<'EOF'
           package demo.graphite;
+
           import android.app.*;
           import android.content.Intent;
+          import android.content.SharedPreferences;
           import android.content.pm.ServiceInfo;
-          import android.content.res.ColorStateList;
-          import android.graphics.PixelFormat;
+          import android.graphics.*;
+          import android.graphics.drawable.*;
           import android.os.*;
           import android.util.DisplayMetrics;
           import android.view.*;
           import android.widget.*;
-          import java.util.HashMap;
+          import java.util.*;
 
           public class OverlayService extends Service {
             private WindowManager wm;
-            private TextView bar;
-            private LinearLayout menu, content;
-            private WindowManager.LayoutParams menuParams;
-            private final HashMap<String, Integer> state = new HashMap<>();
-            private String weapon = "Karambit";
+            private LinearLayout bar;
+            private TextView clock;
+            private LinearLayout menu, subs, body, tabs;
+            private WindowManager.LayoutParams mp;
 
-            private static final String[][] SKINS = {
-              {"Karambit", "Gold", "Claw", "Dragon Glass", "Scratch", "Universe", "Cold Flame", "Frozen"},
-              {"Butterfly", "Gold", "Dragon Glass", "Black Widow", "Starfall", "Kumo", "Legacy"},
-              {"M9 Bayonet", "Blue Blood", "Ancient", "Scratch", "Universe", "Dragon Glass", "Frozen", "Kumo"},
-              {"AKR", "Treasure Hunter", "Dragon", "Nano", "Tiger"},
-              {"AWM", "Treasure Hunter", "Sport V2", "Phoenix", "Scratch", "BOOM"},
-              {"M4", "Necromancer", "Samurai", "Lizard", "Predator", "Pro"},
-              {"Desert Eagle", "Red Dragon", "Aureate", "Predator", "Dragon Glass", "Blood"},
-              {"USP", "Genesis"},
-              {"G22", "Relic"},
-              {"P90", "Fissure"},
-              {"UMP45", "Shark", "Beast"}
+            private final Handler clockHandler = new Handler(Looper.getMainLooper());
+
+            private final Runnable clockRunnable = new Runnable() {
+              @Override public void run() {
+                if (clock != null) {
+                  clock.setText(new java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+                      .format(new Date()));
+                  clockHandler.postDelayed(this, 1000);
+                }
+              }
             };
 
-            @Override public IBinder onBind(Intent i) { return null; }
+            private final HashMap<String, Integer> st = new HashMap<>();
+            private String tab = "Combat", sub = "Aimbot", weapon = null;
+
+            private static final int[] COLORS = {
+              0xFFFFB02E, 0xFF4DD8E6, 0xFFFF5A5F, 0xFF6BD968, 0xFFF1F2F3
+            };
+
+            private static final int PILL_GREEN = 0xFF50DB91;
+            private static final int PILL_BG = 0xFF202522;
+            private static final int PILL_DIVIDER = 0xFF414747;
+
+            private static final String[][] PAGES = {
+              {"Combat/Aimbot", "#Aimbot;t:Enabled;t:Silent;t:Per Weapon;d:Weapon Group:Pistols,Rifles,Snipers,SMG;#Target;d:Bones:Head,Chest,Stomach;s:Multipoints:100:87:%;t:Visible Check;t:Auto Wall;s:Min. Damage:100:40:;t:Auto Fire;s:Hit Chance:100:60:%;t:Force Shot",
+                "#Other;t:Remove Spread;t:Recoil Control;s:Smooth:100:50:%;t:Backtrack;s:Backtrack Ticks:15:8:;t:Shot Buffer;t:Interpolation;t:Auto Scope;d:Auto Stop:None,Slow,Full;s:FOV:360:90:°;t:Draw FOV;c:FOV Color"},
+              {"Combat/Trigger", "#Trigger Bot;t:Trigger Enabled;d:Scan Type:Bone Groups,Hitbox;s:Delay:500:0: ms;s:Scale:100:100:%;t:Crosshair Gate",
+                "#Prediction;t:Spread Prediction;s:Trigger Hit Chance:100:0:%;t:Trigger Visible Check;s:Trigger Damage:100:0:;t:Trigger Auto Wall"},
+              {"Visuals/Players", "#ESP;t:ESP Enabled;t:Box;t:Skeleton;t:Hitboxes;t:Health;t:Armor;t:Nicknames;d:Text Style:Outline,Shadow,Plain;s:Thickness:5:2: px;c:ESP Color", "@preview"},
+              {"Visuals/World", "#World;t:Night Mode;t:World Color;c:Sky Color;s:Brightness:200:100:%;t:No Smoke;t:No Flash", "#Items;t:Dropped Weapons;t:Bomb ESP;t:Grenade Trails;t:Radar"},
+              {"Visuals/Effects", "#Effects;t:Chams;d:Chams Style:Flat,Glow,Wire;c:Chams Color;t:Hit Marker;t:Hit Sound;t:Bullet Tracers", "#View;t:Crosshair;t:No Scope Overlay;s:Camera FOV:130:90:°;t:Viewmodel;s:Viewmodel X:20:10:"},
+              {"Misc/Main", "#Weapon;t:No Spread;t:No Recoil;t:Air Strafe;t:Bunny Hop;t:Fast Reload", "#Third Person;t:Third Person;s:Distance:6:2: m;s:Height:3:1: m;t:First Person With Knife;#Chat;t:Chat Spam;s:Interval:30:4: s;t:Team Only"},
+              {"Settings/Settings", "#Appearance;c:Accent;s:Opacity:100:100:%;d:UI Scale:100%,85%,115%", "#Watermark;t:Show Watermark;#Information;i:Graphite"}
+            };
+
+            private static final String[][] SKINS = {
+              {"Pistols", "Desert Eagle", "Red Dragon", "Aureate", "Predator", "Dragon Glass", "Blood"},
+              {"Pistols", "USP", "Genesis"},
+              {"Pistols", "G22", "Relic"},
+              {"SMG", "P90", "Fissure"},
+              {"SMG", "UMP45", "Shark", "Beast"},
+              {"Rifles", "AKR", "Treasure Hunter", "Dragon", "Nano", "Tiger", "Mirage Menace", "Vermilion", "Tag King"},
+              {"Rifles", "M4", "Necromancer", "Samurai", "Lizard", "Predator", "Pro"},
+              {"Rifles", "M4A1", "Bubblegum"},
+              {"Snipers", "AWM", "Treasure Hunter", "Sport V2", "Phoenix", "Scratch", "BOOM"},
+              {"Snipers", "M40", "Monster"},
+              {"Knives", "Karambit", "Gold", "Claw", "Dragon Glass", "Scratch", "Universe", "Cold Flame", "Frozen"},
+              {"Knives", "Butterfly", "Gold", "Dragon Glass", "Black Widow", "Starfall", "Kumo", "Legacy"},
+              {"Knives", "M9 Bayonet", "Blue Blood", "Ancient", "Scratch", "Universe", "Dragon Glass", "Frozen", "Kumo"}
+            };
+
+            @Override public IBinder onBind(Intent i) {
+              return null;
+            }
 
             @Override public int onStartCommand(Intent i, int flags, int id) {
-              NotificationChannel ch = new NotificationChannel("g", "Graphite", NotificationManager.IMPORTANCE_LOW);
+              NotificationChannel ch = new NotificationChannel(
+                  "g", "Graphite", NotificationManager.IMPORTANCE_LOW);
               getSystemService(NotificationManager.class).createNotificationChannel(ch);
-              Notification n = new Notification.Builder(this, "g").setContentTitle("Graphite")
-                  .setSmallIcon(android.R.drawable.ic_menu_view).build();
-              if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-              else startForeground(1, n);
-              if (bar == null) showBar();
+
+              Notification n = new Notification.Builder(this, "g")
+                  .setContentTitle("Graphite")
+                  .setSmallIcon(android.R.drawable.ic_menu_view)
+                  .build();
+
+              if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+              } else {
+                startForeground(1, n);
+              }
+
+              if (bar == null) {
+                wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+                createPill();
+              }
+
               return START_NOT_STICKY;
             }
 
+            private int dp(float v) {
+              return Ui.dp(this, v);
+            }
+
+            private int accent() {
+              return COLORS[get("Accent", 0) % COLORS.length];
+            }
+
+            private int get(String k, int d) {
+              return st.getOrDefault(k, d);
+            }
+
             private WindowManager.LayoutParams params(int w, int h) {
-              WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h,
+              WindowManager.LayoutParams p = new WindowManager.LayoutParams(
+                  w, h,
                   WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                  WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+                  WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                  PixelFormat.TRANSLUCENT
+              );
               p.gravity = Gravity.TOP | Gravity.START;
               return p;
             }
 
-            private void showBar() {
-              wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-              bar = Ui.button(this, "◆ Graphite", Ui.PANEL, Ui.TEXT);
-              WindowManager.LayoutParams p = params(-2, -2);
-              p.x = Ui.dp(this, 12);
-              p.y = Ui.dp(this, 6);
-              bar.setOnClickListener(v -> { if (menu == null) openMenu(); else closeMenu(); });
+            private void createPill() {
+              bar = new LinearLayout(this);
+              bar.setOrientation(LinearLayout.HORIZONTAL);
+              bar.setGravity(Gravity.CENTER_VERTICAL);
+              bar.setPadding(dp(8), 0, dp(8), 0);
+              bar.setBackground(Ui.box(this, PILL_BG, 10));
+              bar.setMinimumHeight(dp(34));
+
+              TextView brand = pillText("Graphite", 11, PILL_GREEN, true);
+              setPillIcon(brand, "aim", PILL_GREEN);
+              bar.addView(brand);
+
+              addDivider(bar);
+
+              TextView game = pillText("Standoff 2", 10, Ui.TEXT, true);
+              setPillIcon(game, "game", Ui.TEXT);
+              bar.addView(game);
+
+              addDivider(bar);
+
+              clock = pillText("00:00:00", 11, Ui.TEXT, true);
+              setPillIcon(clock, "clock", PILL_GREEN);
+              bar.addView(clock);
+
+              WindowManager.LayoutParams p = params(-2, dp(34));
+              p.x = dp(12);
+              p.y = dp(6);
+
+              bar.setOnClickListener(v -> {
+                if (menu == null) open();
+                else close();
+              });
+
               wm.addView(bar, p);
+              clockHandler.post(clockRunnable);
             }
 
-            private void openMenu() {
-              DisplayMetrics d = getResources().getDisplayMetrics();
-              int w = Math.min(d.widthPixels - Ui.dp(this, 16), Ui.dp(this, 600));
-              int h = Math.min(d.heightPixels - Ui.dp(this, 70), Ui.dp(this, 380));
-              menu = Ui.column(this);
-              menu.setBackground(Ui.box(this, Ui.PANEL, 16));
-              menuParams = params(w, h);
-              menuParams.x = (d.widthPixels - w) / 2;
-              menuParams.y = Ui.dp(this, 56);
+            private TextView pillText(String value, int size, int color, boolean bold) {
+              TextView t = Ui.text(this, value, size, color, bold);
+              t.setSingleLine(true);
+              t.setMaxLines(1);
+              t.setIncludeFontPadding(false);
+              t.setGravity(Gravity.CENTER_VERTICAL);
+              return t;
+            }
 
-              TextView header = Ui.text(this, "Graphite", 17, Ui.ACCENT, true);
-              int pad = Ui.dp(this, 14);
-              header.setPadding(pad, pad, pad, pad);
-              header.setOnTouchListener(new View.OnTouchListener() {
-                float sx, sy; int x, y;
+            private void setPillIcon(TextView t, String kind, int color) {
+              Icon d = new Icon(kind, color);
+              d.setBounds(0, 0, dp(14), dp(14));
+              t.setCompoundDrawables(d, null, null, null);
+              t.setCompoundDrawablePadding(dp(4));
+            }
+
+            private void addDivider(LinearLayout parent) {
+              View divider = new View(this);
+              divider.setBackgroundColor(PILL_DIVIDER);
+              LinearLayout.LayoutParams lp =
+                  new LinearLayout.LayoutParams(dp(1), dp(15));
+              lp.setMargins(dp(6), 0, dp(6), 0);
+              parent.addView(divider, lp);
+            }
+
+            private void icon(TextView t, String kind, boolean on) {
+              Icon d = new Icon(kind, on ? accent() : Ui.DIM);
+              d.setBounds(0, 0, dp(16), dp(16));
+              t.setCompoundDrawables(d, null, null, null);
+              t.setCompoundDrawablePadding(dp(6));
+            }
+
+            private void open() {
+              DisplayMetrics m = getResources().getDisplayMetrics();
+              int w = Math.min(m.widthPixels - dp(12), dp(660));
+              int h = Math.min(m.heightPixels - dp(60), dp(400));
+
+              menu = Ui.column(this);
+              menu.setBackground(Ui.box(this, Ui.BG, 14));
+
+              mp = params(w, h);
+              mp.x = (m.widthPixels - w) / 2;
+              mp.y = dp(50);
+
+              LinearLayout head = new LinearLayout(this);
+              TextView title = Ui.text(this, "Graphite", 15, Ui.TEXT, true);
+              title.setPadding(dp(12), dp(12), dp(12), dp(12));
+
+              title.setOnTouchListener(new View.OnTouchListener() {
+                float sx, sy;
+                int x, y;
+
                 public boolean onTouch(View v, MotionEvent e) {
                   if (e.getAction() == MotionEvent.ACTION_DOWN) {
-                    sx = e.getRawX(); sy = e.getRawY(); x = menuParams.x; y = menuParams.y;
+                    sx = e.getRawX();
+                    sy = e.getRawY();
+                    x = mp.x;
+                    y = mp.y;
                   } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
-                    menuParams.x = x + (int) (e.getRawX() - sx);
-                    menuParams.y = y + (int) (e.getRawY() - sy);
-                    wm.updateViewLayout(menu, menuParams);
+                    mp.x = x + (int) (e.getRawX() - sx);
+                    mp.y = y + (int) (e.getRawY() - sy);
+                    wm.updateViewLayout(menu, mp);
                   }
                   return true;
                 }
               });
-              menu.addView(header);
-              ScrollView scroll = new ScrollView(this);
-              content = Ui.column(this);
-              scroll.addView(content);
-              menu.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-              LinearLayout tabs = new LinearLayout(this);
-              for (String name : new String[] {"Aim", "Visuals", "Skins", "Misc"}) {
-                TextView t = Ui.button(this, name, Ui.CARD, Ui.TEXT);
-                t.setOnClickListener(v -> showTab(name));
-                tabs.addView(t, Ui.gap(this, 0, -2, 1));
-              }
+              head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+
+              subs = new LinearLayout(this);
+              head.addView(subs);
+              menu.addView(head);
+
+              body = new LinearLayout(this);
+              menu.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
+
+              tabs = new LinearLayout(this);
               menu.addView(tabs);
-              wm.addView(menu, menuParams);
-              showTab("Aim");
+
+              wm.addView(menu, mp);
+              render();
             }
 
-            private void showTab(String tab) {
-              content.removeAllViews();
-              if (tab.equals("Aim")) {
-                toggle("AimBot"); slider("FOV", 360, 90); toggle("Auto Fire"); slider("Min. Damage", 100, 40);
-                toggle("Auto Wall"); slider("Hit Chance", 100, 60); toggle("Auto Scope"); toggle("No Recoil");
-              } else if (tab.equals("Visuals")) {
-                toggle("ESP Box"); toggle("ESP Name"); toggle("ESP Health"); toggle("Chams");
-                toggle("Draw FOV"); toggle("Crosshair");
-              } else if (tab.equals("Misc")) {
-                toggle("Radar"); toggle("Bunny Hop"); toggle("Watermark"); slider("Menu Scale", 150, 100);
-              } else showSkins();
+            private void go(String t, String s) {
+              tab = t;
+              sub = s;
+              weapon = null;
+              render();
             }
 
-            private void showSkins() {
-              content.removeAllViews();
-              HorizontalScrollView hs = new HorizontalScrollView(this);
-              LinearLayout row = new LinearLayout(this);
-              for (String[] s : SKINS) {
-                boolean on = s[0].equals(weapon);
-                TextView chip = Ui.button(this, s[0], on ? Ui.ACCENT : Ui.CARD, on ? Ui.BG : Ui.TEXT);
-                chip.setOnClickListener(v -> { weapon = s[0]; showSkins(); });
-                row.addView(chip, Ui.gap(this, -2, -2, 0));
+            private void chip(
+                LinearLayout row, String label, String ic,
+                boolean on, Runnable run, float weight
+            ) {
+              TextView t = Ui.button(
+                  this, label,
+                  on ? Ui.CARD : Ui.PANEL,
+                  on ? Ui.TEXT : Ui.DIM
+              );
+              icon(t, ic, on);
+              t.setOnClickListener(v -> run.run());
+              row.addView(t, Ui.gap(this, weight > 0 ? 0 : -2, -2, weight));
+            }
+
+            private void render() {
+              subs.removeAllViews();
+              tabs.removeAllViews();
+              body.removeAllViews();
+
+              mp.alpha = Math.max(30, get("Opacity", 100)) / 100f;
+              wm.updateViewLayout(menu, mp);
+
+              for (String[] p : PAGES) {
+                String[] k = p[0].split("/");
+                if (k[0].equals(tab) && !tab.equals("Settings")) {
+                  String ic = k[1].equals("Trigger") ? "bolt"
+                      : k[1].equals("Players") ? "user"
+                      : k[1].equals("Aimbot") ? "aim" : "sliders";
+
+                  chip(
+                      subs,
+                      sub.equals(k[1]) ? k[1] : "",
+                      ic,
+                      sub.equals(k[1]),
+                      () -> go(k[0], k[1]),
+                      0
+                  );
+                }
               }
-              hs.addView(row);
-              content.addView(hs);
-              for (String[] s : SKINS) {
-                if (!s[0].equals(weapon)) continue;
-                for (int i = 1; i < s.length; i++) {
-                  int index = i;
-                  boolean on = state.getOrDefault("skin " + weapon, 0) == i;
-                  TextView item = Ui.button(this, weapon + " \"" + s[i] + "\"" + (on ? "  ✓" : ""),
-                      Ui.CARD, on ? Ui.ACCENT : Ui.TEXT);
-                  item.setOnClickListener(v -> {
-                    state.put("skin " + weapon, index);
-                    Toast.makeText(this, "Выбрано", Toast.LENGTH_SHORT).show();
-                    showSkins();
+
+              chip(subs, "", "doc", tab.equals("Config"),
+                  () -> go("Config", ""), 0);
+
+              chip(subs, "", "gear", tab.equals("Settings"),
+                  () -> go("Settings", "Settings"), 0);
+
+              String[][] bottom = {
+                {"Combat", "Aimbot", "aim"},
+                {"Visuals", "Players", "image"},
+                {"Misc", "Main", "sliders"},
+                {"Skins", "", "shirt"}
+              };
+
+              for (String[] b : bottom) {
+                chip(tabs, b[0], b[2], tab.equals(b[0]),
+                    () -> go(b[0], b[1]), 1);
+              }
+
+              if (tab.equals("Skins")) {
+                skins();
+                return;
+              }
+
+              if (tab.equals("Config")) {
+                configs();
+                return;
+              }
+
+              for (String[] p : PAGES) {
+                if (!p[0].equals(tab + "/" + sub)) continue;
+
+                for (int c = 1; c <= 2; c++) {
+                  LinearLayout col = column(1);
+                  if (p[c].equals("@preview")) {
+                    col.addView(new Preview(),
+                        new LinearLayout.LayoutParams(-1, dp(260)));
+                  } else {
+                    build(col, p[c]);
+                  }
+                }
+              }
+            }
+
+            private LinearLayout column(float weight) {
+              ScrollView s = new ScrollView(this);
+              LinearLayout col = Ui.column(this);
+              s.addView(col);
+              body.addView(s, new LinearLayout.LayoutParams(0, -1, weight));
+              return col;
+            }
+
+            private LinearLayout card(LinearLayout col) {
+              LinearLayout c = Ui.column(this);
+              c.setBackground(Ui.box(this, Ui.PANEL, 10));
+              c.setPadding(dp(8), dp(6), dp(8), dp(6));
+              col.addView(c, Ui.gap(this, -1, -2, 0));
+              return c;
+            }
+
+            private void build(LinearLayout col, String spec) {
+              LinearLayout c = card(col);
+
+              for (String item : spec.split(";")) {
+                if (item.startsWith("#")) {
+                  if (c.getChildCount() > 0) c = card(col);
+                  c.addView(Ui.text(this, item.substring(1), 14, Ui.TEXT, true));
+                  continue;
+                }
+
+                String[] a = item.split(":", -1);
+                String name = a[1];
+
+                if (a[0].equals("t")) {
+                  Switch s = new Switch(this);
+                  s.setText(name);
+                  s.setTextColor(Ui.TEXT);
+                  s.setTextSize(13);
+                  s.setChecked(get(name, 0) == 1);
+                  tint(s, get(name, 0) == 1);
+
+                  s.setOnCheckedChangeListener((v, on) -> {
+                    st.put(name, on ? 1 : 0);
+                    tint(s, on);
                   });
-                  content.addView(item, Ui.gap(this, -1, -2, 0));
+
+                  c.addView(s, new LinearLayout.LayoutParams(-1, dp(34)));
+
+                } else if (a[0].equals("s")) {
+                  int def = Integer.parseInt(a[3]);
+                  TextView l = Ui.text(
+                      this, name + ": " + get(name, def) + a[4],
+                      12, Ui.DIM, false
+                  );
+
+                  SeekBar b = new SeekBar(this);
+                  b.setMax(Integer.parseInt(a[2]));
+                  b.setProgress(get(name, def));
+                  b.setProgressTintList(
+                      android.content.res.ColorStateList.valueOf(accent()));
+                  b.setThumbTintList(
+                      android.content.res.ColorStateList.valueOf(accent()));
+
+                  b.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                    public void onProgressChanged(SeekBar s, int v, boolean u) {
+                      st.put(name, v);
+                      l.setText(name + ": " + v + a[4]);
+                    }
+
+                    public void onStartTrackingTouch(SeekBar s) {}
+                    public void onStopTrackingTouch(SeekBar s) {
+                      if (name.equals("Opacity")) render();
+                    }
+                  });
+
+                  c.addView(l);
+                  c.addView(b);
+
+                } else if (a[0].equals("d")) {
+                  String[] o = a[2].split(",");
+                  TextView t = Ui.button(
+                      this,
+                      name + ":  " + o[get(name, 0) % o.length] + "  ▾",
+                      Ui.CARD,
+                      Ui.TEXT
+                  );
+
+                  t.setOnClickListener(v -> {
+                    st.put(name, (get(name, 0) + 1) % o.length);
+                    render();
+                  });
+
+                  c.addView(t, Ui.gap(this, -1, -2, 0));
+
+                } else if (a[0].equals("c")) {
+                  TextView t = Ui.button(
+                      this, name + "  ●", Ui.CARD,
+                      COLORS[get(name, 0) % COLORS.length]
+                  );
+
+                  t.setOnClickListener(v -> {
+                    st.put(name, (get(name, 0) + 1) % COLORS.length);
+                    render();
+                  });
+
+                  c.addView(t, Ui.gap(this, -1, -2, 0));
+
+                } else {
+                  c.addView(Ui.text(this, name, 12, Ui.DIM, false));
                 }
               }
             }
 
-            private void toggle(String name) {
-              Switch s = new Switch(this);
-              s.setText(name);
-              s.setTextColor(Ui.TEXT);
-              s.setThumbTintList(ColorStateList.valueOf(Ui.ACCENT));
-              s.setChecked(state.getOrDefault(name, 0) == 1);
-              s.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
-              s.setOnCheckedChangeListener((v, on) -> state.put(name, on ? 1 : 0));
-              content.addView(s, Ui.gap(this, -1, -2, 0));
+            private void tint(Switch s, boolean on) {
+              s.setThumbTintList(
+                  android.content.res.ColorStateList.valueOf(on ? accent() : Ui.DIM));
+              s.setTrackTintList(
+                  android.content.res.ColorStateList.valueOf(on ? accent() : Ui.DIM));
             }
 
-            private void slider(String name, int max, int def) {
-              TextView label = Ui.text(this, name + ": " + state.getOrDefault(name, def), 13, Ui.DIM, false);
-              label.setPadding(Ui.dp(this, 18), 0, 0, 0);
-              SeekBar bar = new SeekBar(this);
-              bar.setMax(max);
-              bar.setProgress(state.getOrDefault(name, def));
-              bar.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
-              bar.setThumbTintList(ColorStateList.valueOf(Ui.ACCENT));
-              bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                public void onProgressChanged(SeekBar s, int v, boolean user) {
-                  state.put(name, v);
-                  label.setText(name + ": " + v);
+            private void skins() {
+              if (weapon == null) {
+                for (String cat : new String[] {
+                    "Pistols", "SMG", "Rifles", "Snipers", "Knives"
+                }) {
+                  LinearLayout col = column(1);
+                  col.addView(Ui.text(this, cat, 12, Ui.DIM, true));
+
+                  for (String[] s : SKINS) {
+                    if (!s[0].equals(cat)) continue;
+
+                    int sel = get("skin " + s[1], 0);
+                    tile(
+                        col,
+                        s[1] + (sel > 0 ? "\n" + s[sel + 1] : ""),
+                        cat,
+                        sel > 0,
+                        () -> {
+                          weapon = s[1];
+                          render();
+                        }
+                    );
+                  }
                 }
-                public void onStartTrackingTouch(SeekBar s) {}
-                public void onStopTrackingTouch(SeekBar s) {}
-              });
-              content.addView(label);
-              content.addView(bar);
+                return;
+              }
+
+              for (String[] s : SKINS) {
+                if (!s[1].equals(weapon)) continue;
+
+                LinearLayout left = column(1);
+                int sel = get("skin " + weapon, 0);
+
+                TextView back = Ui.button(this, "← Назад", Ui.CARD, Ui.TEXT);
+                back.setOnClickListener(v -> {
+                  weapon = null;
+                  render();
+                });
+                left.addView(back);
+
+                tile(
+                    left,
+                    weapon + (sel > 0 ? " \"" + s[sel + 1] + "\"" : " · без скина"),
+                    s[0],
+                    sel > 0,
+                    () -> {}
+                );
+
+                LinearLayout[] cols = {
+                  column(1), column(1), column(1)
+                };
+
+                for (int n = 0; n < s.length - 1; n++) {
+                  int k = n;
+                  tile(
+                      cols[k % 3],
+                      k == 0 ? "No skin" : s[k + 1],
+                      s[0],
+                      sel == k && k > 0,
+                      () -> {
+                        st.put("skin " + weapon, k);
+                        render();
+                      }
+                  );
+                }
+              }
             }
 
-            private void closeMenu() {
-              if (menu != null) wm.removeView(menu);
+            private void tile(
+                LinearLayout col, String label, String cat,
+                boolean on, Runnable run
+            ) {
+              TextView t = Ui.button(
+                  this, label, Ui.CARD, on ? accent() : Ui.TEXT);
+              t.setTextSize(11);
+
+              Icon d = new Icon(
+                  cat.equals("Knives") ? "knife" : "gun",
+                  on ? accent() : Ui.DIM
+              );
+
+              d.setBounds(0, 0, dp(48), dp(40));
+              t.setCompoundDrawables(null, d, null, null);
+              t.setOnClickListener(v -> run.run());
+              col.addView(t, Ui.gap(this, -1, -2, 0));
+            }
+
+            private void configs() {
+              LinearLayout col = column(1);
+              SharedPreferences pref = getSharedPreferences("cfg", MODE_PRIVATE);
+
+              for (int i = 1; i <= 3; i++) {
+                int slot = i;
+                LinearLayout c = card(col);
+
+                c.addView(Ui.text(
+                    this, "config" + slot + ".cfg", 14, Ui.TEXT, true));
+
+                LinearLayout row = new LinearLayout(this);
+
+                chip(row, "Save", "doc", true, () -> {
+                  SharedPreferences.Editor e =
+                      getSharedPreferences("cfg" + slot, MODE_PRIVATE)
+                          .edit().clear();
+
+                  for (Map.Entry<String, Integer> x : st.entrySet()) {
+                    e.putInt(x.getKey(), x.getValue());
+                  }
+
+                  e.apply();
+                  toast("Сохранено");
+                }, 1);
+
+                chip(row, "Load", "bolt", true, () -> {
+                  st.clear();
+
+                  for (Map.Entry<String, ?> x :
+                      getSharedPreferences("cfg" + slot, MODE_PRIVATE)
+                          .getAll().entrySet()) {
+                    st.put(x.getKey(), (Integer) x.getValue());
+                  }
+
+                  toast("Загружено");
+                  render();
+                }, 1);
+
+                chip(row, "Delete", "sliders", false, () -> {
+                  getSharedPreferences("cfg" + slot, MODE_PRIVATE)
+                      .edit().clear().apply();
+                  toast("Удалено");
+                }, 1);
+
+                c.addView(row);
+              }
+            }
+
+            private void toast(String s) {
+              Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+            }
+
+            class Preview extends View {
+              private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+              Preview() {
+                super(OverlayService.this);
+                postInvalidateDelayed(200);
+              }
+
+              private void line(Canvas c, float a, float b, float x, float y) {
+                c.drawLine(dp(a), dp(b), dp(x), dp(y), p);
+              }
+
+              @Override protected void onDraw(Canvas c) {
+                c.translate(getWidth() / 2f - dp(60), 0);
+
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(Ui.DIM);
+                c.drawCircle(dp(60), dp(55), dp(18), p);
+                c.drawRoundRect(dp(40), dp(76), dp(80), dp(150),
+                    dp(10), dp(10), p);
+
+                p.setStrokeWidth(dp(12));
+                line(c, 48, 145, 40, 225);
+                line(c, 72, 145, 80, 225);
+
+                if (get("ESP Enabled", 0) == 1) {
+                  p.setColor(COLORS[get("ESP Color", 3) % COLORS.length]);
+                  p.setStrokeWidth(dp(get("Thickness", 2)));
+                  p.setStyle(Paint.Style.STROKE);
+
+                  if (get("Box", 0) == 1) {
+                    c.drawRect(dp(25), dp(32), dp(95), dp(232), p);
+                  }
+
+                  if (get("Skeleton", 0) == 1) {
+                    line(c, 60, 60, 60, 145);
+                    line(c, 35, 110, 60, 85);
+                    line(c, 60, 85, 85, 110);
+                    line(c, 60, 145, 40, 225);
+                    line(c, 60, 145, 80, 225);
+                  }
+
+                  if (get("Hitboxes", 0) == 1) {
+                    c.drawCircle(dp(60), dp(55), dp(20), p);
+                    c.drawRect(dp(40), dp(76), dp(80), dp(148), p);
+                  }
+
+                  if (get("Health", 0) == 1) {
+                    line(c, 18, 32, 18, 232);
+                  }
+
+                  if (get("Armor", 0) == 1) {
+                    line(c, 102, 32, 102, 232);
+                  }
+
+                  p.setStyle(Paint.Style.FILL);
+                  p.setTextSize(dp(12));
+
+                  if (get("Nicknames", 0) == 1) {
+                    c.drawText("Player", dp(40), dp(24), p);
+                  }
+                }
+
+                postInvalidateDelayed(200);
+              }
+            }
+
+            static class Icon extends Drawable {
+              private final String kind;
+              private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+              Icon(String k, int color) {
+                kind = k;
+                p.setColor(color);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(1.8f);
+                p.setStrokeJoin(Paint.Join.ROUND);
+                p.setStrokeCap(Paint.Cap.ROUND);
+              }
+
+              private void path(Canvas c, float... v) {
+                Path q = new Path();
+                q.moveTo(v[0], v[1]);
+
+                for (int i = 2; i < v.length; i += 2) {
+                  q.lineTo(v[i], v[i + 1]);
+                }
+
+                c.drawPath(q, p);
+              }
+
+              @Override public void draw(Canvas c) {
+                c.save();
+                c.scale(
+                    getBounds().width() / 24f,
+                    getBounds().height() / 24f
+                );
+
+                switch (kind) {
+                  case "aim":
+                    c.drawCircle(12, 12, 8, p);
+                    path(c, 12, 1, 12, 7);
+                    path(c, 12, 17, 12, 23);
+                    path(c, 1, 12, 7, 12);
+                    path(c, 17, 12, 23, 12);
+                    break;
+
+                  case "game":
+                    c.drawRoundRect(2, 6, 22, 18, 4, 4, p);
+                    path(c, 6, 12, 11, 12);
+                    path(c, 8.5f, 9.5f, 8.5f, 14.5f);
+                    c.drawCircle(16, 11, 1, p);
+                    c.drawCircle(19, 14, 1, p);
+                    break;
+
+                  case "clock":
+                    c.drawCircle(12, 12, 9, p);
+                    path(c, 12, 6, 12, 12, 16, 14);
+                    break;
+
+                  case "image":
+                    c.drawRect(3, 4, 21, 20, p);
+                    path(c, 4, 18, 10, 11, 14, 15, 17, 13, 20, 17);
+                    break;
+
+                  case "shirt":
+                    path(c, 8, 3, 2, 7, 5, 11, 7, 10,
+                        7, 21, 17, 21, 17, 10, 19, 11, 22, 7,
+                        16, 3, 12, 6, 8, 3);
+                    break;
+
+                  case "doc":
+                    path(c, 5, 2, 15, 2, 19, 6, 19, 22, 5, 22, 5, 2);
+                    path(c, 8, 11, 16, 11);
+                    path(c, 8, 16, 16, 16);
+                    break;
+
+                  case "gear":
+                    c.drawCircle(12, 12, 4, p);
+                    for (int i = 0; i < 8; i++) {
+                      path(c, 12, 2, 12, 6);
+                      c.rotate(45, 12, 12);
+                    }
+                    break;
+
+                  case "bolt":
+                    path(c, 13, 2, 5, 14, 11, 14, 9, 22,
+                        19, 9, 13, 9, 13, 2);
+                    break;
+
+                  case "user":
+                    c.drawCircle(12, 7, 4, p);
+                    c.drawArc(4, 13, 20, 29, 180, 180, false, p);
+                    break;
+
+                  case "knife":
+                    path(c, 2, 18, 16, 5, 22, 3, 19, 10, 8, 19, 2, 18);
+                    break;
+
+                  case "gun":
+                    path(c, 2, 8, 22, 8, 22, 12, 13, 12,
+                        12, 19, 7, 19, 8, 12, 2, 12, 2, 8);
+                    break;
+
+                  default:
+                    for (int y = 6; y <= 18; y += 6) {
+                      path(c, 3, y, 21, y);
+                      c.drawCircle(y == 12 ? 15 : 8, y, 2, p);
+                    }
+                }
+
+                c.restore();
+              }
+
+              @Override public void setAlpha(int a) {
+                p.setAlpha(a);
+              }
+
+              @Override public void setColorFilter(ColorFilter f) {
+                p.setColorFilter(f);
+              }
+
+              @Override public int getOpacity() {
+                return PixelFormat.TRANSLUCENT;
+              }
+            }
+
+            private void close() {
+              if (menu != null) {
+                try {
+                  wm.removeView(menu);
+                } catch (Exception ignored) {}
+              }
               menu = null;
             }
 
             @Override public void onDestroy() {
-              closeMenu();
-              if (bar != null) wm.removeView(bar);
+              clockHandler.removeCallbacks(clockRunnable);
+              clock = null;
+
+              close();
+
+              if (bar != null) {
+                try {
+                  wm.removeView(bar);
+                } catch (Exception ignored) {}
+              }
+
               bar = null;
               super.onDestroy();
             }
           }
           EOF
+
       - name: Build
         run: gradle assembleDebug --no-daemon
+
       - uses: actions/upload-artifact@v4
         with:
           name: graphite-apk
